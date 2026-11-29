@@ -1,0 +1,13 @@
+# Environnement virtuel : chacun recree le sien avec requirements.txt
+.venv/
+
+# Fichiers compiles par Python
+__pycache__/
+
+# Sorties regenerees par python main.py
+rapport.csv
+rapport.json
+
+# Fichiers crees par les tests des modules
+test_export.csv
+test_export.json
