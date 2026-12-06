@@ -5,6 +5,7 @@ fait dans main.py.
 """
 
 import math
+import pandas as pd
 
 
 # =====================================================================
@@ -38,6 +39,25 @@ def niveau(pm25):
     return NIVEAUX[-1]          # au-dessus de la derniere borne : Mauvais
 
 
+# =====================================================================
+# Resultats par ville et par moment de la journee
+# =====================================================================
+# resume_par_ville est un regroupement pandas ; les fonctions suivantes
+# travaillent avec NumPy sur les mesures horaires du cache de l'API.
+
+
+def resume_par_ville(etablissements):
+    """Nombre d'etablissements, eleves et PM2,5 moyenne pour chaque ville,
+    de la ville la plus polluee a la moins polluee."""
+    resume = etablissements.groupby("ville").agg(
+        nb_etablissements=("etablissement", "count"),
+        effectif_total=("effectif", "sum"),
+        pm2_5_moyenne=("pm2_5_moy", "mean"),
+    )
+    resume = resume.sort_values("pm2_5_moyenne", ascending=False)
+    return resume.round(2)
+
+
 if __name__ == "__main__":
     # Test du module seul : python -m traitement.analyse
     # Chaque partie a ses propres fausses donnees : pas besoin du reseau
@@ -46,3 +66,15 @@ if __name__ == "__main__":
     print("--- Niveau de l'air")
     for valeur in [3.2, 5, 12.8, 15, 26.5, None]:
         print(valeur, "->", niveau(valeur))
+
+    print("--- Villes")
+    faux_villes = pd.DataFrame([
+        {"etablissement": "Lycee A", "ville": "Paris", "effectif": 500,
+         "pm2_5_moy": 18.0, "heures_pm25_sup_15": 40},
+        {"etablissement": "College B", "ville": "Paris", "effectif": 300,
+         "pm2_5_moy": 10.0, "heures_pm25_sup_15": 0},
+        {"etablissement": "Creche C", "ville": "Lyon", "effectif": 80,
+         "pm2_5_moy": 9.0, "heures_pm25_sup_15": 0},
+    ])
+    # to_string() affiche toutes les colonnes, meme si le tableau est large
+    print(resume_par_ville(faux_villes).to_string())
