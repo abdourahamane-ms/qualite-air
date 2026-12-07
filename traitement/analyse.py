@@ -5,7 +5,71 @@ fait dans main.py.
 """
 
 import math
+import numpy as np
 import pandas as pd
+
+
+# =====================================================================
+# Moyennes et maximums par point, regroupements par type, classement
+# =====================================================================
+# Les fonctions recoivent :
+# - les lignes valides (liste de dictionnaires venant de lecture.py) ;
+# - le cache de l'API {(latitude, longitude): bloc horaire ou None}.
+
+# Nos noms de colonnes -> noms des polluants dans la reponse de l'API.
+POLLUANTS = {"pm10": "pm10", "pm2_5": "pm2_5", "no2": "nitrogen_dioxide"}
+
+
+def serie(horaire, polluant_api):
+    """Valeurs horaires d'un polluant sous forme de tableau NumPy.
+
+    L'API met null (None en Python) quand une heure manque : avec
+    dtype=float, None devient nan ("pas un nombre"), que les fonctions
+    np.nanmean et np.nanmax savent ignorer.
+    """
+    return np.array(horaire[polluant_api], dtype=float)
+
+
+def stats_point(horaire):
+    """Moyenne et maximum de chaque polluant pour un point.
+
+    Renvoie un dictionnaire, ou des valeurs vides si l'API n'a rien donne.
+    """
+    stats = {}
+    for nom, nom_api in POLLUANTS.items():
+        if horaire is None:
+            stats[nom + "_moy"] = None
+            stats[nom + "_max"] = None
+        else:
+            valeurs = serie(horaire, nom_api)
+            stats[nom + "_moy"] = round(float(np.nanmean(valeurs)), 2)
+            stats[nom + "_max"] = round(float(np.nanmax(valeurs)), 2)
+    return stats
+
+
+def lignes_enrichies(lignes, cache):
+    """Ajoute a chaque ligne valide les statistiques de son point.
+
+    C'est le contenu de rapport.csv : colonnes d'origine + colonnes API.
+    """
+    resultat = []
+    for ligne in lignes:
+        horaire = cache.get((ligne["latitude"], ligne["longitude"]))
+        nouvelle = dict(ligne)              # copie : on ne modifie pas l'original
+        nouvelle.update(stats_point(horaire))
+        resultat.append(nouvelle)
+    return resultat
+
+
+def par_etablissement(lignes_api):
+    """Un seul enregistrement par etablissement (nom + ville).
+
+    Le fichier contient plusieurs releves par etablissement : sans ce
+    dedoublonnage, on compterait les memes eleves plusieurs fois.
+    """
+    tableau = pd.DataFrame(lignes_api)
+    tableau = tableau.drop_duplicates(subset=["etablissement", "ville"])
+    return tableau.drop(columns=["date_releve"]).reset_index(drop=True)
 
 
 # =====================================================================
@@ -62,6 +126,26 @@ if __name__ == "__main__":
     # Test du module seul : python -m traitement.analyse
     # Chaque partie a ses propres fausses donnees : pas besoin du reseau
     # ni du CSV.
+    print("--- Moyennes, regroupements et classement")
+    faux_cache = {
+        (48.0, 2.0): {"time": ["t1", "t2", "t3"], "pm10": [20, 30, None],
+                      "pm2_5": [10, 18, 16], "nitrogen_dioxide": [5, 6, 7]},
+        (45.0, 5.0): None,
+    }
+    fausses_lignes = [
+        {"etablissement": "Lycee A", "type": "Lycee", "ville": "Paris",
+         "latitude": 48.0, "longitude": 2.0, "effectif": 500,
+         "date_releve": "2026-01-01"},
+        {"etablissement": "Lycee A", "type": "Lycee", "ville": "Paris",
+         "latitude": 48.0, "longitude": 2.0, "effectif": 500,
+         "date_releve": "2026-02-01"},
+        {"etablissement": "Creche B", "type": "Creche", "ville": "Lyon",
+         "latitude": 45.0, "longitude": 5.0, "effectif": 80,
+         "date_releve": "2026-01-01"},
+    ]
+    enrichies = lignes_enrichies(fausses_lignes, faux_cache)
+    etabs = par_etablissement(enrichies)
+    print(etabs)
 
     print("--- Niveau de l'air")
     for valeur in [3.2, 5, 12.8, 15, 26.5, None]:
