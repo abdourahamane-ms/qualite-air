@@ -103,6 +103,27 @@ def niveau(pm25):
     return NIVEAUX[-1]          # au-dessus de la derniere borne : Mauvais
 
 
+def ajouter_niveaux(etablissements):
+    """Ajoute la colonne "niveau_air" au tableau des etablissements.
+
+    pd.cut range toute la colonne d'un coup dans les tranches [0, 5[,
+    [5, 15[ et [15, infini[ (right=False : la borne de droite est exclue,
+    comme dans niveau()). C'est vectorise : pas de boucle, contrairement
+    a apply. On travaille sur une copie pour ne pas modifier le tableau recu.
+    """
+    tableau = etablissements.copy()
+    # Sans reponse de l'API, la colonne contient des None (type "object") et
+    # pd.cut plante. pd.to_numeric les transforme en NaN, que pd.cut accepte.
+    pm25 = pd.to_numeric(tableau["pm2_5_moy"])
+    niveaux = pd.cut(pm25,
+                     bins=[0] + BORNES + [float("inf")],
+                     labels=NIVEAUX, right=False)
+    # Sans donnees API, pd.cut met NaN. "Inconnu" n'est pas une des
+    # etiquettes : il faut l'ajouter avant de remplir les NaN.
+    tableau["niveau_air"] = niveaux.cat.add_categories(INCONNU).fillna(INCONNU)
+    return tableau
+
+
 # =====================================================================
 # Resultats par ville et par moment de la journee
 # =====================================================================
@@ -150,6 +171,18 @@ if __name__ == "__main__":
     print("--- Niveau de l'air")
     for valeur in [3.2, 5, 12.8, 15, 26.5, None]:
         print(valeur, "->", niveau(valeur))
+    faux_niveaux = pd.DataFrame([
+        {"etablissement": "Lycee A", "ville": "Paris", "type": "Lycee",
+         "effectif": 500, "pm2_5_moy": 18.4},
+        {"etablissement": "Creche B", "ville": "Lyon", "type": "Creche",
+         "effectif": 80, "pm2_5_moy": 4.1},
+        {"etablissement": "College C", "ville": "Lille", "type": "College",
+         "effectif": 650, "pm2_5_moy": 16.0},
+        {"etablissement": "Ecole D", "ville": "Brest", "type": "Ecole primaire",
+         "effectif": 200, "pm2_5_moy": float("nan")},
+    ])
+    avec_niveaux = ajouter_niveaux(faux_niveaux)
+    print(avec_niveaux[["etablissement", "pm2_5_moy", "niveau_air"]])
 
     print("--- Villes")
     faux_villes = pd.DataFrame([
