@@ -13,6 +13,10 @@ COLONNES = ["etablissement", "type", "ville", "latitude", "longitude",
 # Colonnes qui devraient contenir des nombres.
 COLONNES_NUMERIQUES = ["latitude", "longitude", "effectif"]
 
+# France metropolitaine, d'apres le sujet.
+LAT_MIN, LAT_MAX = 41, 52
+LON_MIN, LON_MAX = -5, 10
+
 
 def charger_csv(chemin):
     """Lit le CSV et renvoie une liste de dictionnaires (une par ligne)."""
@@ -58,7 +62,31 @@ def explorer(lignes):
     }
 
 
+def normaliser(ligne):
+    """Renvoie une copie de la ligne : espaces retires, casse homogene.
+
+    "  ECOLE PRIMAIRE  " devient "Ecole primaire", " orleans " devient
+    "Orleans".
+    """
+    propre = {}
+    for colonne in COLONNES:
+        propre[colonne] = ligne[colonne].strip()
+    propre["type"] = propre["type"].capitalize()
+    propre["ville"] = propre["ville"].title()
+    return propre
+
+
+def en_france(latitude, longitude):
+    """Vrai si le point est en France metropolitaine."""
+    return LAT_MIN <= latitude <= LAT_MAX and LON_MIN <= longitude <= LON_MAX
+
+
 if __name__ == "__main__":
     # Test du module seul : python -m traitement.lecture
-    brutes = charger_csv("5_etablissements.csv")
+    brutes = charger_csv("donnees.csv")
     print(explorer(brutes))
+    print(normaliser({"etablissement": " Lycee Petit ", "type": "  LYCEE ",
+                      "ville": " reims ", "latitude": "49.2",
+                      "longitude": "4.0", "effectif": "1173",
+                      "date_releve": "2026-04-15"}))
+    print(en_france(48.85, 2.35), en_france(999.99, 2.35))
