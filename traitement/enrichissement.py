@@ -44,11 +44,29 @@ def appeler_api(latitude, longitude):
     return horaire
 
 
+def points_distincts(points):
+    """Supprime les coordonnées répétées."""
+    return list(dict.fromkeys(points))
+
+
+def interroger_points(points):
+    """Interroge l'API une seule fois par point distinct."""
+    resultats = {}
+
+    for latitude, longitude in points_distincts(points):
+        resultats[(latitude, longitude)] = appeler_api(latitude, longitude)
+
+    return resultats
+
+    
 if __name__ == "__main__":
-    # Test rapide du module : python -m traitement.enrichissement
-    resultat = appeler_api(47.40, 0.67)
-    if resultat is None:
-        print("Aucun résultat (réseau ou API indisponible)")
-    else:
-        print(len(resultat["time"]), "heures reçues")
-        print("Premières valeurs PM2,5 :", resultat["pm2_5"][:5])
+    points = [
+        (47.40, 0.67),
+        (48.85, 2.35),
+        (47.40, 0.67)
+    ]
+
+    resultats = interroger_points(points)
+
+    print(len(points), "points dont 2 identiques ->",
+          len(resultats), "appels")
