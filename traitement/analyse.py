@@ -19,6 +19,9 @@ import pandas as pd
 # Nos noms de colonnes -> noms des polluants dans la reponse de l'API.
 POLLUANTS = {"pm10": "pm10", "pm2_5": "pm2_5", "no2": "nitrogen_dioxide"}
 
+# Seuil de PM2,5 donne par le sujet, en microgrammes par m3.
+SEUIL_PM25 = 15
+
 
 def serie(horaire, polluant_api):
     """Valeurs horaires d'un polluant sous forme de tableau NumPy.
@@ -44,12 +47,13 @@ def stats_point(horaire):
             valeurs = serie(horaire, nom_api)
             stats[nom + "_moy"] = round(float(np.nanmean(valeurs)), 2)
             stats[nom + "_max"] = round(float(np.nanmax(valeurs)), 2)
+    # Nombre d'heures au-dessus du seuil : un masque booleen, puis sum()
+    # (True vaut 1, False vaut 0).
     if horaire is None:
         stats["heures_pm25_sup_15"] = None
     else:
-        pm25 = serie(horaire, "pm2_5")
-        stats["heures_pm25_sup_15"] = int(np.sum(pm25 > 15))
-
+        stats["heures_pm25_sup_15"] = int((serie(horaire, "pm2_5")
+                                           > SEUIL_PM25).sum())
     return stats
 
 
@@ -98,6 +102,48 @@ def resume_par_type(etablissements):
         pm2_5_pic=("pm2_5_max", "max"),
     )
     return resume.round(2)
+
+
+def depassements(cache):
+    """Calculs NumPy sur tous les points distincts.
+
+    Renvoie (heures_au_dessus_du_seuil, maximum_pm25).
+    On travaille sur les points distincts (cache), pas sur les lignes :
+    sinon une meme heure serait comptee autant de fois qu'il y a de releves.
+    """
+    series = [serie(h, "pm2_5") for h in cache.values() if h is not None]
+    if len(series) == 0:
+        return 0, None
+    toutes = np.concatenate(series)               # un seul grand tableau
+    heures = int((toutes > SEUIL_PM25).sum())     # masque booleen + sum
+    maximum = round(float(np.nanmax(toutes)), 2)
+    return heures, maximum
+
+
+def eleves_concernes(etablissements):
+    """Eleves d'un etablissement ayant connu au moins une heure au-dessus
+    du seuil. Les etablissements sont deja dedoublonnes."""
+    # fillna(0) : un etablissement sans donnees API compte comme
+    # "pas de depassement connu".
+    heures = etablissements["heures_pm25_sup_15"].fillna(0)
+    concernes = etablissements[heures > 0]
+    return int(concernes["effectif"].sum()), len(concernes)
+
+
+def classement(etablissements, nombre=5):
+    """Les etablissements ou la PM2,5 moyenne est la plus haute."""
+    colonnes = ["etablissement", "ville", "type", "effectif", "pm2_5_moy",
+                "heures_pm25_sup_15"]
+    tri = etablissements.sort_values("pm2_5_moy", ascending=False)
+    return tri[colonnes].head(nombre).reset_index(drop=True)
+
+
+def periode(cache):
+    """Premiere et derniere heure couvertes par les donnees de l'API."""
+    for horaire in cache.values():
+        if horaire is not None:
+            return horaire["time"][0], horaire["time"][-1]
+    return None, None
 
 
 # =====================================================================
@@ -152,7 +198,6 @@ def ajouter_niveaux(etablissements):
     return tableau
 
 
-# =====================================================================
 def repartition_niveaux(etablissements):
     """Nombre d'etablissements et d'eleves pour chaque niveau.
 
@@ -169,10 +214,14 @@ def repartition_niveaux(etablissements):
     resume = resume.reindex(ordre, fill_value=0)
     return resume.astype(int)
 
+
+# =====================================================================
 # Resultats par ville et par moment de la journee
 # =====================================================================
 # resume_par_ville est un regroupement pandas ; les fonctions suivantes
 # travaillent avec NumPy sur les mesures horaires du cache de l'API.
+
+HEURES_PAR_JOUR = 24
 
 
 def resume_par_ville(etablissements):
@@ -194,6 +243,45 @@ def resume_par_ville(etablissements):
                                   / resume["effectif_total"] * 100)
     resume = resume.sort_values("pm2_5_moyenne", ascending=False)
     return resume.round(2)
+
+
+def moyennes_journalieres(cache):
+    """Tableau NumPy de la PM2,5 moyenne de tous les points, heure par heure,
+    decoupe en jours : une ligne par jour, 24 colonnes (une par heure).
+
+    Renvoie (tableau, liste des heures de l'API), ou (None, []) sans donnees.
+    """
+    horaires = [h for h in cache.values() if h is not None]
+    if len(horaires) == 0:
+        return None, []
+    series = [np.array(h["pm2_5"], dtype=float) for h in horaires]
+    pile = np.vstack(series)                 # une ligne par point, une colonne par heure
+    # Les dernieres heures de prevision sont parfois vides pour TOUS les points :
+    # on ne fait la moyenne que des heures ou au moins un point a une valeur,
+    # les autres restent nan (sinon NumPy affiche "Mean of empty slice").
+    moyenne = np.full(pile.shape[1], np.nan)
+    avec_valeur = ~np.isnan(pile).all(axis=0)
+    moyenne[avec_valeur] = np.nanmean(pile[:, avec_valeur], axis=0)
+    # On garde un nombre entier de jours, puis on range 24 valeurs par ligne.
+    nb_jours = len(moyenne) // HEURES_PAR_JOUR
+    jours = moyenne[:nb_jours * HEURES_PAR_JOUR].reshape(nb_jours, HEURES_PAR_JOUR)
+    return jours, horaires[0]["time"]
+
+
+def heure_de_pointe(cache):
+    """Heure de la journee (0 a 23) ou la PM2,5 est en moyenne la plus haute.
+
+    axis=0 fait la moyenne de chaque colonne, donc de chaque heure sur
+    tous les jours. nanargmax donne la position de la plus grande valeur
+    en ignorant les nan (argmax, lui, s'arreterait sur un nan).
+    Renvoie (heure, valeur) ou (None, None) sans donnees.
+    """
+    jours, _ = moyennes_journalieres(cache)
+    if jours is None:
+        return None, None
+    par_heure = np.nanmean(jours, axis=0)
+    heure = int(np.nanargmax(par_heure))
+    return heure, round(float(par_heure[heure]), 2)
 
 
 if __name__ == "__main__":
@@ -222,6 +310,9 @@ if __name__ == "__main__":
     print(etabs)
     print(moyenne_par_type(etabs))
     print(resume_par_type(etabs))
+    print("Depassements :", depassements(faux_cache))
+    print("Eleves concernes :", eleves_concernes(etabs))
+    print(classement(etabs))
 
     print("--- Niveau de l'air")
     for valeur in [3.2, 5, 12.8, 15, 26.5, None]:
@@ -251,3 +342,10 @@ if __name__ == "__main__":
     ])
     # to_string() affiche toutes les colonnes, meme si le tableau est large
     print(resume_par_ville(faux_villes).to_string())
+    # Deux jours de fausses mesures : la PM2,5 vaut l'heure (0, 1, ... 23),
+    # plus 10 le deuxieme jour.
+    temps = [f"2026-12-0{1 + i // 24}T{i % 24:02d}:00" for i in range(48)]
+    valeurs = [i % 24 + (10 if i >= 24 else 0) for i in range(48)]
+    cache_2_jours = {(48.0, 2.0): {"time": temps, "pm2_5": valeurs},
+                     (45.0, 5.0): None}
+    print("Heure de pointe :", heure_de_pointe(cache_2_jours))
