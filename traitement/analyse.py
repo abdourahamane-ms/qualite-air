@@ -215,6 +215,28 @@ def repartition_niveaux(etablissements):
     return resume.astype(int)
 
 
+def a_surveiller(etablissements, nombre=5):
+    """Les etablissements de niveau "Mauvais" qui accueillent le plus
+    d'eleves : ce sont eux qu'il faudrait proteger en premier."""
+    # query : le filtre s'ecrit comme une phrase.
+    mauvais = etablissements.query("niveau_air == 'Mauvais'")
+    tri = mauvais.sort_values("effectif", ascending=False)
+    colonnes = ["etablissement", "ville", "type", "effectif", "pm2_5_moy"]
+    return tri[colonnes].head(nombre).reset_index(drop=True)
+
+
+def eleves_par_type_et_niveau(etablissements):
+    """Tableau croise : une ligne par type d'etablissement, une colonne par
+    niveau, et dans chaque case le nombre d'eleves.
+
+    pivot_table fait comme le tableau croise dynamique d'Excel ;
+    fill_value=0 met 0 quand un type n'a aucun etablissement a ce niveau.
+    """
+    return etablissements.pivot_table(index="type", columns="niveau_air",
+                                      values="effectif", aggfunc="sum",
+                                      fill_value=0, observed=False)
+
+
 # =====================================================================
 # Resultats par ville et par moment de la journee
 # =====================================================================
@@ -330,6 +352,8 @@ if __name__ == "__main__":
     avec_niveaux = ajouter_niveaux(faux_niveaux)
     print(avec_niveaux[["etablissement", "pm2_5_moy", "niveau_air"]])
     print(repartition_niveaux(avec_niveaux))
+    print(a_surveiller(avec_niveaux))
+    print(eleves_par_type_et_niveau(avec_niveaux))
 
     print("--- Villes")
     faux_villes = pd.DataFrame([
