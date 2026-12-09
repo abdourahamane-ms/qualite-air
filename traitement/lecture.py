@@ -17,6 +17,18 @@ COLONNES_NUMERIQUES = ["latitude", "longitude", "effectif"]
 LAT_MIN, LAT_MAX = 41, 52
 LON_MIN, LON_MAX = -5, 10
 
+# Un releve = un etablissement, dans une ville, a une date.
+# Deux lignes identiques sur ces trois colonnes sont le meme releve saisi
+# deux fois : c'est un doublon.
+COLONNES_IDENTIFIANT = ["etablissement", "ville", "date_releve"]
+
+# Les motifs de rejet, DANS L'ORDRE ou ils sont testes.
+# Une valeur absente doit etre comptee "champ_vide" AVANT d'essayer de la
+# convertir : sinon elle serait comptee a tort comme "illisible".
+MOTIFS = ["ligne_vide", "champ_vide", "coordonnees_illisibles",
+          "coordonnees_hors_france", "effectif_illisible",
+          "effectif_invalide", "doublon"]
+
 
 def charger_csv(chemin):
     """Lit le CSV et renvoie une liste de dictionnaires (une par ligne)."""
@@ -81,6 +93,65 @@ def en_france(latitude, longitude):
     return LAT_MIN <= latitude <= LAT_MAX and LON_MIN <= longitude <= LON_MAX
 
 
+def motif_rejet(ligne):
+    """Renvoie le motif de rejet d'une ligne deja normalisee, ou None.
+
+    On s'arrete au premier probleme : chaque ligne rejetee n'est comptee
+    qu'une seule fois, sous un seul motif.
+    """
+    valeurs = [ligne[colonne] for colonne in COLONNES]
+    if all(v == "" for v in valeurs):
+        return "ligne_vide"
+    if any(v == "" for v in valeurs):
+        return "champ_vide"
+    if not est_nombre(ligne["latitude"]) or not est_nombre(ligne["longitude"]):
+        return "coordonnees_illisibles"
+    if not en_france(float(ligne["latitude"]), float(ligne["longitude"])):
+        return "coordonnees_hors_france"
+    if not est_nombre(ligne["effectif"]):
+        return "effectif_illisible"
+    effectif = float(ligne["effectif"])
+    if effectif <= 0 or effectif != int(effectif):
+        return "effectif_invalide"
+    return None
+
+
+def nettoyer(lignes):
+    """Nettoie les lignes brutes.
+
+    Renvoie deux choses :
+    - la liste des lignes valides, avec latitude, longitude et effectif
+      convertis en nombres ;
+    - un dictionnaire {motif: nombre de lignes ecartees}.
+    """
+    valides = []
+    rejets = {motif: 0 for motif in MOTIFS}
+    deja_vus = set()                    # identifiants des releves gardes
+
+    for ligne in lignes:
+        ligne = normaliser(ligne)       # strip() AVANT de chercher les doublons
+
+        motif = motif_rejet(ligne)
+        if motif is not None:
+            rejets[motif] += 1
+            continue
+
+        # Doublon : teste en dernier, sur une ligne deja propre.
+        identifiant = tuple(ligne[c] for c in COLONNES_IDENTIFIANT)
+        if identifiant in deja_vus:
+            rejets["doublon"] += 1
+            continue
+        deja_vus.add(identifiant)
+
+        # Conversion, maintenant qu'on sait qu'elle ne peut pas echouer.
+        ligne["latitude"] = float(ligne["latitude"])
+        ligne["longitude"] = float(ligne["longitude"])
+        ligne["effectif"] = int(float(ligne["effectif"]))
+        valides.append(ligne)
+
+    return valides, rejets
+
+
 if __name__ == "__main__":
     # Test du module seul : python -m traitement.lecture
     brutes = charger_csv("donnees.csv")
@@ -90,3 +161,6 @@ if __name__ == "__main__":
                       "longitude": "4.0", "effectif": "1173",
                       "date_releve": "2026-04-15"}))
     print(en_france(48.85, 2.35), en_france(999.99, 2.35))
+    propres, compte = nettoyer(brutes)
+    print("Lignes retenues :", len(propres))
+    print("Rejets :", compte)
