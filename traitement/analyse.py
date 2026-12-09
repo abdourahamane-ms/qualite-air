@@ -306,6 +306,23 @@ def heure_de_pointe(cache):
     return heure, round(float(par_heure[heure]), 2)
 
 
+def jour_le_plus_pollue(cache):
+    """Date du jour ou la PM2,5 moyenne est la plus haute.
+
+    axis=1 calcule la moyenne de chaque ligne, donc de chaque jour.
+    Renvoie (date, valeur) ou (None, None) sans donnees.
+    """
+    jours, temps = moyennes_journalieres(cache)
+    if jours is None:
+        return None, None
+
+    par_jour = np.nanmean(jours, axis=1)
+    numero = int(np.nanargmax(par_jour))
+    date = temps[numero * HEURES_PAR_JOUR][:10]
+
+    return date, round(float(par_jour[numero]), 2)
+
+
 if __name__ == "__main__":
     # Test du module seul : python -m traitement.analyse
     # Chaque partie a ses propres fausses donnees : pas besoin du reseau
@@ -373,3 +390,4 @@ if __name__ == "__main__":
     cache_2_jours = {(48.0, 2.0): {"time": temps, "pm2_5": valeurs},
                      (45.0, 5.0): None}
     print("Heure de pointe :", heure_de_pointe(cache_2_jours))
+    print("Jour le plus pollue :", jour_le_plus_pollue(cache_2_jours))
