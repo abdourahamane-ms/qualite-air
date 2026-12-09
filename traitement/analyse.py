@@ -44,6 +44,14 @@ def stats_point(horaire):
             valeurs = serie(horaire, nom_api)
             stats[nom + "_moy"] = round(float(np.nanmean(valeurs)), 2)
             stats[nom + "_max"] = round(float(np.nanmax(valeurs)), 2)
+
+    # Nombre d'heures ou la PM2,5 depasse le seuil de 15
+    if horaire is None:
+        stats["heures_pm25_sup_15"] = None
+    else:
+        pm25 = serie(horaire, "pm2_5")
+        stats["heures_pm25_sup_15"] = int(np.sum(pm25 > 15))
+
     return stats
 
 
@@ -134,11 +142,28 @@ def ajouter_niveaux(etablissements):
 def resume_par_ville(etablissements):
     """Nombre d'etablissements, eleves et PM2,5 moyenne pour chaque ville,
     de la ville la plus polluee a la moins polluee."""
-    resume = etablissements.groupby("ville").agg(
+    tableau = etablissements.copy()
+
+    # Un etablissement est expose si au moins une heure depasse 15.
+    heures = tableau["heures_pm25_sup_15"].fillna(0)
+    tableau["eleves_exposes"] = np.where(
+        heures > 0, tableau["effectif"], 0
+    )
+
+    resume = tableau.groupby("ville").agg(
         nb_etablissements=("etablissement", "count"),
         effectif_total=("effectif", "sum"),
+        eleves_exposes=("eleves_exposes", "sum"),
         pm2_5_moyenne=("pm2_5_moy", "mean"),
     )
+
+    # Pourcentage d'eleves exposes par ville.
+    resume["part_exposes_pct"] = (
+        resume["eleves_exposes"]
+        / resume["effectif_total"].replace(0, np.nan)
+        * 100
+    )
+
     resume = resume.sort_values("pm2_5_moyenne", ascending=False)
     return resume.round(2)
 
