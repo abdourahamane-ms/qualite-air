@@ -45,18 +45,41 @@ def appeler_api(latitude, longitude):
 
 
 def points_distincts(points):
-    """Supprime les coordonnées répétées."""
-    return list(dict.fromkeys(points))
+    """Extrait les coordonnées et supprime les points répétés."""
+    uniques = []
+    deja_vus = set()
+
+    for point in points:
+        if isinstance(point, dict):
+            latitude = float(point["latitude"])
+            longitude = float(point["longitude"])
+        else:
+            latitude, longitude = point
+            latitude = float(latitude)
+            longitude = float(longitude)
+
+        coordonnees = (latitude, longitude)
+
+        if coordonnees not in deja_vus:
+            deja_vus.add(coordonnees)
+            uniques.append(coordonnees)
+
+    return uniques
 
 
 def interroger_points(points):
-    """Interroge l'API une seule fois par point distinct."""
+    """Interroge l'API une seule fois par point distinct.
+
+    Renvoie le cache des résultats et le nombre d'appels effectués.
+    """
     resultats = {}
+    appels = 0
 
     for latitude, longitude in points_distincts(points):
         resultats[(latitude, longitude)] = appeler_api(latitude, longitude)
+        appels += 1
 
-    return resultats
+    return resultats, appels
 
     
 if __name__ == "__main__":
@@ -66,7 +89,7 @@ if __name__ == "__main__":
         (47.40, 0.67)
     ]
 
-    resultats = interroger_points(points)
+    resultats, appels = interroger_points(points)
 
     print(len(points), "points dont 2 identiques ->",
-          len(resultats), "appels")
+          appels, "appels")
