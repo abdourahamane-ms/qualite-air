@@ -5,7 +5,7 @@ Tout le travail est fait dans le paquet traitement/.
 """
 
 from traitement import lecture
-from traitement import enrichissement, analyse, export, graphiques
+from traitement import enrichissement, analyse, export
 
 FICHIER = "donnees.csv"
 
@@ -71,6 +71,32 @@ def afficher_resultats(resultats, top5, appels, points):
               f"{ligne['heures_pm25_sup_15']} h au-dessus du seuil")
 
 
+def afficher_complements(resultats, surveiller):
+    """Niveaux de qualite de l'air, villes et moments les plus pollues."""
+    print()
+    print("NIVEAU DE L'AIR (PM2,5 moyenne : Bon < 5, Moyen 5 a 15, Mauvais >= 15)")
+    for nom, valeurs in resultats["repartition_niveaux"].items():
+        print(f"  {nom:10} {valeurs['nb_etablissements']:3} etablissements, "
+              f"{valeurs['eleves']:6} eleves")
+    print("Etablissements 'Mauvais' accueillant le plus d'eleves :")
+    for ligne in surveiller.to_dict("records"):
+        print(f"  - {ligne['etablissement']} ({ligne['ville']}) : "
+              f"{ligne['effectif']} eleves, {ligne['pm2_5_moy']} µg/m³")
+
+    print()
+    print("VILLES - 3 villes a la PM2,5 moyenne la plus haute")
+    for ville, valeurs in list(resultats["par_ville"].items())[:3]:
+        print(f"  {ville:15} {valeurs['pm2_5_moyenne']:6.2f} µg/m³, "
+              f"{valeurs['part_exposes_pct']:.0f} % des eleves exposes")
+    heure = resultats["heure_de_pointe"]
+    jour = resultats["jour_le_plus_pollue"]
+    if heure["heure"] is not None:
+        print(f"Heure de pointe de la PM2,5 : {heure['heure']} h "
+              f"({heure['pm2_5']} µg/m³ en moyenne)")
+        print(f"Jour le plus pollue : {jour['date']} "
+              f"({jour['pm2_5']} µg/m³ en moyenne)")
+
+
 def main():
     # Etape 1 : lire et explorer
     brutes = lecture.charger_csv(FICHIER)
@@ -91,12 +117,16 @@ def main():
     # Etape 4 : analyser
     enrichies = analyse.lignes_enrichies(valides, cache)
     etablissements = analyse.par_etablissement(enrichies)
+    etablissements = analyse.ajouter_niveaux(etablissements)
     moyennes_type = analyse.moyenne_par_type(etablissements)
     resume_type = analyse.resume_par_type(etablissements)
     heures, maximum = analyse.depassements(cache)
     eleves, nb_concernes = analyse.eleves_concernes(etablissements)
     top5 = analyse.classement(etablissements)
     debut, fin = analyse.periode(cache)
+    surveiller = analyse.a_surveiller(etablissements)
+    heure, pm25_heure = analyse.heure_de_pointe(cache)
+    jour, pm25_jour = analyse.jour_le_plus_pollue(cache)
 
     resultats = {
         "periode": {"debut": debut, "fin": fin},
@@ -108,9 +138,17 @@ def main():
         "moyenne_par_type": moyennes_type.to_dict("index"),
         "resume_par_type": resume_type.to_dict("index"),
         "classement_top5": top5.to_dict("records"),
+        "repartition_niveaux": analyse.repartition_niveaux(etablissements).to_dict("index"),
+        "a_surveiller": surveiller.to_dict("records"),
+        "eleves_par_type_et_niveau":
+            analyse.eleves_par_type_et_niveau(etablissements).to_dict("index"),
+        "par_ville": analyse.resume_par_ville(etablissements).to_dict("index"),
+        "heure_de_pointe": {"heure": heure, "pm2_5": pm25_heure},
+        "jour_le_plus_pollue": {"date": jour, "pm2_5": pm25_jour},
         "par_etablissement": etablissements.to_dict("records"),
     }
     afficher_resultats(resultats, top5, appels, len(points))
+    afficher_complements(resultats, surveiller)
 
     # Etape 5 : produire les sorties
     export.ecrire_csv(enrichies, "rapport.csv")
@@ -122,7 +160,7 @@ def main():
         "appels_api": appels,
         "resultats": resultats,
     }, "rapport.json")
-    image = graphiques.creer_bilan(cache, moyennes_type, top5)
+    image = export.creer_bilan(cache, moyennes_type, top5)
 
     print()
     print("Fichiers produits : rapport.csv, rapport.json"
